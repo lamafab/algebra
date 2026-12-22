@@ -1,5 +1,7 @@
 import Mathlib.Algebra.Group.Basic
+import Mathlib.Algebra.Module.Basic
 import Mathlib.Data.ZMod.Basic
+import Mathlib.GroupTheory.OrderOfElement
 import Mathlib.Tactic
 
 -- ============================================================================
@@ -47,6 +49,7 @@ import Mathlib.Tactic
 --   §4  What a pairing buys: the decisional Diffie-Hellman check
 --   §5  Application: Joux tripartite key agreement
 --   §6  Application: BLS signatures and aggregation
+--   §7  Prime-order scalar laws over ZMod q
 -- ============================================================================
 
 -- ============================================================================
@@ -138,9 +141,12 @@ end Laws
 -- ============================================================================
 --
 -- The simplest bilinear map in sight is multiplication itself:
+--
 --   e(x, y) = x · y   on  (𝔽ₚ, +) × (𝔽ₚ, +),
+--
 -- with the target (𝔽ₚ, +) written multiplicatively via the `Multiplicative`
 -- type tag so that bilinearity reads as distributivity:
+--
 --   (x + x') · y  =  x·y + x'·y.
 --
 -- This instance is for demonstrations only. The discrete logarithm in
@@ -213,8 +219,9 @@ theorem ddh_check_complete (P : G) (a b : ℕ) :
   rw [pair.map_nsmul_nsmul, pair.map_nsmul_right]
 
 -- Rejection of false tuples needs e(P, P) to have the same order as P,
--- which for prime-order groups follows from non-degeneracy; we leave the
--- order machinery out and demonstrate the rejection numerically below.
+-- which for prime-order groups follows from non-degeneracy; §7 proves the
+-- full bidirectional check `mul_check_iff` over ZMod q, and we demonstrate
+-- rejection numerically below.
 
 -- Over the toy pairing with P = 1: (2, 3, 6) passes, (2, 3, 5) fails.
 example : (mulPairing 7).e (2 • (1 : ZMod 7)) (3 • 1)
@@ -363,6 +370,148 @@ example : (mulPairing 7).e ((2 • (2 : ZMod 7)) + (3 • 5)) 1
 end BLS
 
 -- ============================================================================
+-- Section 7: Prime-order scalar laws over ZMod q
+-- ============================================================================
+--
+-- Pairing-based SNARKs (such as Groth16) do scalar arithmetic in a prime
+-- field ZMod q, using subtraction, inverses, and linear combinations. When
+-- G1 and G2 are ZMod q modules and GT has exponent q (every x satisfies
+-- x^q = 1), the Nat-scalar laws of §2 upgrade directly to ZMod q scalars:
+--
+--   e(a * P, b * Q) = e(P, Q)^((a * b).val).
+--
+-- No new pairing structure is needed; `mulPairing q` satisfies these
+-- hypotheses immediately.
+
+section PrimeOrder
+
+namespace BilinearPairing
+
+variable {G₁ G₂ GT : Type*} [AddCommGroup G₁] [AddCommGroup G₂] [CommGroup GT]
+  (pair : BilinearPairing G₁ G₂ GT)
+
+/-- Bilinearity over finite sums in the left argument. -/
+theorem map_sum_left {ι : Type*} [DecidableEq ι] (s : Finset ι)
+    (f : ι → G₁) (Q : G₂) :
+    pair.e (∑ i ∈ s, f i) Q = ∏ i ∈ s, pair.e (f i) Q := by
+  induction s using Finset.induction_on with
+  | empty => simp [pair.map_zero_left]
+  | insert i s hi ih =>
+      rw [Finset.sum_insert hi, Finset.prod_insert hi, pair.map_add_left, ih]
+
+/-- Bilinearity over finite sums in the right argument. -/
+theorem map_sum_right {ι : Type*} [DecidableEq ι] (s : Finset ι)
+    (P : G₁) (g : ι → G₂) :
+    pair.e P (∑ i ∈ s, g i) = ∏ i ∈ s, pair.e P (g i) := by
+  induction s using Finset.induction_on with
+  | empty => simp [pair.map_zero_right]
+  | insert i s hi ih =>
+      rw [Finset.sum_insert hi, Finset.prod_insert hi, pair.map_add_right, ih]
+
+/-- In a `ZMod q` module, scalar multiplication by `a : ZMod q` agrees with
+natural-number scaling by `a.val`. -/
+theorem zmod_smul_eq_val_nsmul {G : Type*} [AddCommGroup G] {q : ℕ} [NeZero q]
+    [Module (ZMod q) G] (a : ZMod q) (P : G) :
+    a • P = a.val • P := by
+  rw [← Nat.cast_smul_eq_nsmul (ZMod q), ZMod.natCast_zmod_val]
+
+/-- Congruent natural exponents give equal powers in a group of exponent `q`. -/
+theorem pow_eq_pow_of_modEq {q : ℕ} (hGT : ∀ x : GT, x ^ q = 1) (x : GT)
+    {n m : ℕ} (h : n ≡ m [MOD q]) : x ^ n = x ^ m :=
+  pow_eq_pow_iff_modEq.mpr (h.of_dvd (orderOf_dvd_of_pow_eq_one (hGT x)))
+
+/-- Target-group exponent addition over `ZMod q`. -/
+theorem pow_add_zmod {q : ℕ} [NeZero q] (hGT : ∀ x : GT, x ^ q = 1) (x : GT) (a b : ZMod q) :
+    x ^ (a + b).val = x ^ a.val * x ^ b.val := by
+  rw [← pow_add]
+  exact pow_eq_pow_of_modEq hGT x (by rw [ZMod.val_add]; exact Nat.mod_modEq _ _)
+
+/-- Target-group exponent multiplication over `ZMod q`. -/
+theorem pow_mul_zmod {q : ℕ} (hGT : ∀ x : GT, x ^ q = 1) (x : GT) (a b : ZMod q) :
+    x ^ (a * b).val = (x ^ a.val) ^ b.val := by
+  rw [← pow_mul]
+  exact pow_eq_pow_of_modEq hGT x (by rw [ZMod.val_mul]; exact Nat.mod_modEq _ _)
+
+/-- Target-group product over a finite sum of `ZMod q` exponents. -/
+theorem prod_pow_zmod {ι : Type*} [DecidableEq ι] {q : ℕ} [NeZero q]
+    (hGT : ∀ x : GT, x ^ q = 1) (x : GT) (s : Finset ι) (f : ι → ZMod q) :
+    ∏ i ∈ s, x ^ (f i).val = x ^ (∑ i ∈ s, f i).val := by
+  induction s using Finset.induction_on with
+  | empty => simp [ZMod.val_zero]
+  | insert i s hi ih =>
+      rw [Finset.prod_insert hi, Finset.sum_insert hi, ih, pow_add_zmod hGT]
+
+/-- In a prime-order target group, powers of any nonidentity element are
+injective on `ZMod q`. -/
+theorem pow_zmod_injective {q : ℕ} [Fact q.Prime] (hGT : ∀ x : GT, x ^ q = 1)
+    {x : GT} (hx : x ≠ 1) {a b : ZMod q} (h : x ^ a.val = x ^ b.val) :
+    a = b := by
+  have hdvd : orderOf x ∣ q := orderOf_dvd_of_pow_eq_one (hGT x)
+  have hord_ne : orderOf x ≠ 1 := by
+    intro h1
+    exact hx (orderOf_eq_one_iff.mp h1)
+  have hord : orderOf x = q := (Nat.dvd_prime Fact.out).mp hdvd |>.resolve_left hord_ne
+  have hmod : a.val ≡ b.val [MOD orderOf x] := pow_eq_pow_iff_modEq.mp h
+  rw [hord] at hmod
+  have hcast : ((a.val : ℕ) : ZMod q) = ((b.val : ℕ) : ZMod q) :=
+    (ZMod.natCast_eq_natCast_iff a.val b.val q).mpr hmod
+  simpa [ZMod.natCast_zmod_val] using hcast
+
+/-- Left scalar law over `ZMod q`. -/
+theorem map_zmod_smul_left {q : ℕ} [NeZero q] [Module (ZMod q) G₁]
+    (a : ZMod q) (P : G₁) (Q : G₂) :
+    pair.e (a • P) Q = (pair.e P Q) ^ a.val := by
+  rw [zmod_smul_eq_val_nsmul, pair.map_nsmul_left]
+
+/-- Right scalar law over `ZMod q`. -/
+theorem map_zmod_smul_right {q : ℕ} [NeZero q] [Module (ZMod q) G₂]
+    (P : G₁) (b : ZMod q) (Q : G₂) :
+    pair.e P (b • Q) = (pair.e P Q) ^ b.val := by
+  rw [zmod_smul_eq_val_nsmul, pair.map_nsmul_right]
+
+/-- Master field-scalar exponent law: `e(a • P, b • Q) = e(P, Q)^((a * b).val)`. -/
+theorem map_zmod_smul_smul {q : ℕ} [NeZero q]
+    [Module (ZMod q) G₁] [Module (ZMod q) G₂]
+    (hGT : ∀ x : GT, x ^ q = 1) (a b : ZMod q) (P : G₁) (Q : G₂) :
+    pair.e (a • P) (b • Q) = (pair.e P Q) ^ (a * b).val := by
+  rw [pair.map_zmod_smul_left, pair.map_zmod_smul_right, pow_mul_zmod hGT,
+    ← pow_mul, ← pow_mul, Nat.mul_comm]
+
+/-- Public multiplication check on hidden scalars: when `e(P, Q) ≠ 1` in a
+prime-order target group, `e(a • P, b • Q) = e(c • P, Q)` holds if and only if
+`a * b = c` in `ZMod q`.
+
+Given only the public group elements `a • P`, `b • Q`, `c • P` and generators
+`P`, `Q`, anyone can test `a * b = c` without learning the secret scalars `a`,
+`b`, or `c`. -/
+theorem mul_check_iff {q : ℕ} [Fact q.Prime]
+    [Module (ZMod q) G₁] [Module (ZMod q) G₂]
+    (hGT : ∀ x : GT, x ^ q = 1) {P : G₁} {Q : G₂} (hgen : pair.e P Q ≠ 1)
+    (a b c : ZMod q) :
+    pair.e (a • P) (b • Q) = pair.e (c • P) Q ↔ a * b = c := by
+  rw [pair.map_zmod_smul_smul hGT, pair.map_zmod_smul_left]
+  constructor
+  · exact pow_zmod_injective hGT hgen
+  · intro h
+    rw [h]
+
+end BilinearPairing
+
+/-- The target group of `mulPairing q` has exponent `q`. -/
+theorem mulPairing_target_pow_eq_one (q : ℕ) (x : Multiplicative (ZMod q)) :
+    x ^ q = 1 := by
+  change Multiplicative.ofAdd (q • Multiplicative.toAdd x) = Multiplicative.ofAdd 0
+  rw [nsmul_eq_mul, ZMod.natCast_self, zero_mul]
+
+/-- The toy pairing evaluates `(a * 1, b * 1)` to `e(1, 1)^((a * b).val)` over
+`ZMod 7`, including negative scalars. -/
+example : (mulPairing 7).e ((-2 : ZMod 7) • (1 : ZMod 7)) ((3 : ZMod 7) • (1 : ZMod 7))
+    = ((mulPairing 7).e 1 1) ^ (((-2 : ZMod 7) * 3).val) :=
+  (mulPairing 7).map_zmod_smul_smul (mulPairing_target_pow_eq_one 7) (-2) 3 1 1
+
+end PrimeOrder
+
+-- ============================================================================
 -- TODOs
 -- ============================================================================
 -- * The real maps: Weil and Tate pairings on curve points, via divisors and
@@ -370,6 +519,4 @@ end BLS
 --   repository currently has.
 -- * Embedding degree and pairing-friendly curves (BN254, BLS12-381): why a
 --   generic curve does not admit a usable pairing.
--- * Product-of-pairings verification equations are also the engine of
---   pairing-based SNARKs such as Groth16; that build is left to a later
---   file.
+-- * Product-of-pairings verification equations are used in Crypto/ZK/Groth16.lean.
