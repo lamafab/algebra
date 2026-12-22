@@ -5,21 +5,19 @@ import Mathlib.Data.Fin.VecNotation
 import Mathlib.Data.ZMod.Basic
 import Mathlib.Tactic
 import Algebra.Ring.RootsInterpolation
+import Crypto.ZK.R1CS
 
 -- ============================================================================
--- R1CS and Quadratic Arithmetic Programs (QAP)
+-- Quadratic Arithmetic Programs (QAP)
 -- ============================================================================
 --
--- Pairing-based SNARKs such as Groth16 do not prove arithmetic circuits
--- directly. First, a circuit is flattened into a rank-1 constraint system
--- (R1CS), and then the R1CS is interpolated into a single polynomial
--- divisibility check called a Quadratic Arithmetic Program (QAP):
+-- Crypto/ZK/R1CS.lean flattens an arithmetic expression into a rank-1
+-- constraint system (R1CS): three n-by-m matrices whose rows encode n
+-- multiplication gates. This file performs the next step, turning an R1CS
+-- into a single polynomial divisibility check (a QAP):
 --
---   arithmetic circuit
---     |  one row per multiplication gate (additions are linear combinations)
---     v
---   R1CS:  <u_k, a> * <v_k, a> = <w_k, a>   for k = 0, ..., n - 1
---     |  Lagrange interpolation at distinct domain points r_0, ..., r_{n-1}
+--   R1CS:  <uRow k, a> * <vRow k, a> = <wRow k, a>   for k = 0, ..., n - 1
+--     |  Lagrange interpolation of each column over r_0, ..., r_{n-1}
 --     v
 --   QAP:   U(X) * V(X) - W(X) = h(X) * t(X)
 --          where t(X) = prod_k (X - r_k)
@@ -28,49 +26,23 @@ import Algebra.Ring.RootsInterpolation
 -- can check one polynomial identity at a single secret point (Groth16) or
 -- random point (PLONK).
 --
--- Prerequisites: Algebra/Ring/RootsInterpolation.lean (Lagrange interpolation
--- and the general vanishing-polynomial divisibility criterion).
+-- Prerequisites:
+--   * Crypto/ZK/R1CS.lean (linear combinations, R1CS, and Expr compilation)
+--   * Algebra/Ring/RootsInterpolation.lean (Lagrange interpolation and
+--     the general vanishing-polynomial divisibility criterion)
 --
---   §1  Rank-1 constraint systems (R1CS)
---   §2  Quadratic arithmetic programs (QAP)
---   §3  Compiling R1CS to QAP and the equivalence theorem
---   §4  Quotient degree bound and evaluation expansion
+--   §1  Quadratic arithmetic programs (QAP)
+--   §2  Compiling R1CS to QAP and the equivalence theorem
+--   §3  Quotient degree bound and evaluation expansion
 -- ============================================================================
 
 namespace QAP
 
 open Polynomial
+open R1CS
 
 -- ============================================================================
--- Section 1: Rank-1 constraint systems (R1CS)
--- ============================================================================
---
--- An R1CS over a field F with n constraints and m wires consists of three
--- n-by-m matrices (stored as rows uRow, vRow, wRow). A wire assignment
--- a : Fin m -> F satisfies the system when every constraint k satisfies
---
---   <uRow k, a> * <vRow k, a> = <wRow k, a>.
---
--- By convention wire 0 is fixed to the constant 1 so affine terms (like
--- x + 5) fit inside the inner products; additions cost zero constraints.
-
-/-- Inner product of two length-`m` vectors over `F`. -/
-def inner {F : Type*} [Semiring F] {m : ℕ} (r a : Fin m → F) : F :=
-  ∑ i : Fin m, r i * a i
-
-/-- A rank-1 constraint system with `n` constraints and `m` wires. -/
-structure R1CS (F : Type*) (n m : ℕ) where
-  uRow : Fin n → Fin m → F
-  vRow : Fin n → Fin m → F
-  wRow : Fin n → Fin m → F
-
-/-- An assignment `a` satisfies `r1cs` when every rank-1 constraint holds. -/
-def R1CS.Satisfies {F : Type*} [Semiring F] {n m : ℕ}
-    (r1cs : R1CS F n m) (a : Fin m → F) : Prop :=
-  ∀ k : Fin n, inner (r1cs.uRow k) a * inner (r1cs.vRow k) a = inner (r1cs.wRow k) a
-
--- ============================================================================
--- Section 2: Quadratic arithmetic programs (QAP)
+-- Section 1: Quadratic arithmetic programs (QAP)
 -- ============================================================================
 --
 -- Fix n distinct evaluation points r_0, ..., r_{n-1} in F. Each wire i gets
@@ -171,16 +143,25 @@ def BoundedDegree (qap : Program F n m) : Prop :=
 end Program
 
 -- ============================================================================
--- Section 3: Compiling R1CS to QAP and the equivalence theorem
+-- Section 2: Compiling R1CS to QAP and the equivalence theorem
 -- ============================================================================
 --
--- For each wire i, interpolate the i-th column of each R1CS matrix over the
--- chosen domain points r_0, ..., r_{n-1}. Then at every domain point r_k:
+-- The key flip from R1CS to QAP is reading the same three matrices by column
+-- instead of by row:
 --
---   U(r_k) = <uRow k, a>,   V(r_k) = <vRow k, a>,   W(r_k) = <wRow k, a>.
+--   * R1CS reads row k: the k-th gate equation `<uRow k, a> * <vRow k, a> = <wRow k, a>`.
+--   * QAP reads column i: wire i's coefficients across all n gates,
+--     interpolated over the domain points r_0, ..., r_{n-1} into polynomials
+--     u_i(X), v_i(X), w_i(X).
 --
--- Hence R1CS satisfaction says U*V - W vanishes on every r_k, which by
--- `vanishing_dvd_iff` holds if and only if t(X) divides U*V - W.
+-- Because inner products are linear in the witness `a`, column interpolation
+-- happens once at setup time (before `a` is known). At proving time, forming
+-- U(X) = sum_i a_i * u_i(X) automatically satisfies
+--
+--   U(r_k) = <uRow k, a>,   V(r_k) = <vRow k, a>,   W(r_k) = <wRow k, a>
+--
+-- at every domain point r_k. Hence R1CS satisfaction says U*V - W vanishes on
+-- every r_k, which by `vanishing_dvd_iff` holds iff t(X) divides U*V - W.
 
 section Compilation
 
@@ -213,21 +194,21 @@ theorem ofR1CS_eval_w (r1cs : R1CS F n m) (domain : Fin n → F)
 
 theorem ofR1CS_eval_evalU (r1cs : R1CS F n m) (domain : Fin n → F)
     (hinj : Function.Injective domain) (a : Fin m → F) (k : Fin n) :
-    ((ofR1CS r1cs domain hinj).evalU a).eval (domain k) = inner (r1cs.uRow k) a := by
+    ((ofR1CS r1cs domain hinj).evalU a).eval (domain k) = R1CS.inner (r1cs.uRow k) a := by
   rw [Program.eval_evalU]
-  simp only [ofR1CS_eval_u, inner, mul_comm]
+  simp only [ofR1CS_eval_u, R1CS.inner, mul_comm]
 
 theorem ofR1CS_eval_evalV (r1cs : R1CS F n m) (domain : Fin n → F)
     (hinj : Function.Injective domain) (a : Fin m → F) (k : Fin n) :
-    ((ofR1CS r1cs domain hinj).evalV a).eval (domain k) = inner (r1cs.vRow k) a := by
+    ((ofR1CS r1cs domain hinj).evalV a).eval (domain k) = R1CS.inner (r1cs.vRow k) a := by
   rw [Program.eval_evalV]
-  simp only [ofR1CS_eval_v, inner, mul_comm]
+  simp only [ofR1CS_eval_v, R1CS.inner, mul_comm]
 
 theorem ofR1CS_eval_evalW (r1cs : R1CS F n m) (domain : Fin n → F)
     (hinj : Function.Injective domain) (a : Fin m → F) (k : Fin n) :
-    ((ofR1CS r1cs domain hinj).evalW a).eval (domain k) = inner (r1cs.wRow k) a := by
+    ((ofR1CS r1cs domain hinj).evalW a).eval (domain k) = R1CS.inner (r1cs.wRow k) a := by
   rw [Program.eval_evalW]
-  simp only [ofR1CS_eval_w, inner, mul_comm]
+  simp only [ofR1CS_eval_w, R1CS.inner, mul_comm]
 
 /-- Interpolated QAP wire polynomials automatically have degree `< n`. -/
 theorem ofR1CS_boundedDegree (r1cs : R1CS F n m) (domain : Fin n → F)
@@ -277,7 +258,7 @@ theorem r1cs_satisfies_iff_qap [DecidableEq F] (r1cs : R1CS F n m) (domain : Fin
 end Compilation
 
 -- ============================================================================
--- Section 4: Quotient degree bound and evaluation expansion
+-- Section 3: Quotient degree bound and evaluation expansion
 -- ============================================================================
 --
 -- When every wire polynomial has degree < n, the discrepancy U*V - W has
