@@ -4,6 +4,13 @@ A collection of [Lean 4](https://lean-lang.org/) files written as a personal stu
 
 > **Status:** heavily work in progress. Expect gaps, rough edges, and frequent rewrites; files will be added, restructured, and refined over time as the study progresses.
 
+## Related repositories
+
+Some of the Binius, binary FRI, and Reed-Solomon logic currently in this repository may move to these companion repositories over time:
+
+- [lamafab/binius-research](https://github.com/lamafab/binius-research): study of the Binius proof system for binary circuits (MLE, sumcheck, binary FRI, and visual notes)
+- [lamafab/rs-proximity-lean](https://github.com/lamafab/rs-proximity-lean): Lean 4 / Mathlib study of Reed-Solomon codes, list decoding, proximity gaps, and correlated agreement
+
 ## Layout
 
 - [Algebra](Algebra/): core algebraic structures
