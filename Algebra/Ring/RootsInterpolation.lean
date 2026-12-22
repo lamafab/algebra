@@ -251,3 +251,79 @@ theorem vanishing_factored :
     have hcard : (Finset.univ : Finset 𝔽₇).card = 7 := by decide
     rw [hcard]
     exact lt_of_le_of_lt (max_le hl hr) (by norm_num)
+
+-- ----------------------------------------------------------------------------
+-- General vanishing polynomial and divisibility criterion
+-- ----------------------------------------------------------------------------
+--
+-- The concrete example above is a special case of a general fact over any
+-- field K and any finite set S of evaluation points: the vanishing polynomial
+--
+--   vanishing S = prod_{s in S} (X - s)
+--
+-- vanishes on S and nowhere else, and divides a polynomial p exactly when p
+-- vanishes on every point of S. This equivalence turns a collection of
+-- pointwise constraints into one polynomial divisibility test.
+
+section Vanishing
+variable {K : Type*} [Field K]
+
+/-- The monic polynomial vanishing on a finite set `S` of field elements. -/
+noncomputable def vanishing (S : Finset K) : K[X] :=
+  ∏ s ∈ S, (X - C s)
+
+/-- `vanishing S` is monic. -/
+theorem vanishing_monic (S : Finset K) : (vanishing S).Monic :=
+  monic_prod_of_monic _ _ (fun s _ => monic_X_sub_C s)
+
+/-- `vanishing S` is nonzero. -/
+theorem vanishing_ne_zero (S : Finset K) : vanishing S ≠ 0 :=
+  (vanishing_monic S).ne_zero
+
+/-- The degree of `vanishing S` equals the cardinality of `S`. -/
+theorem natDegree_vanishing (S : Finset K) : (vanishing S).natDegree = S.card := by
+  unfold vanishing
+  rw [natDegree_prod_of_monic _ _ (fun s _ => monic_X_sub_C s)]
+  simp
+
+/-- Evaluating `vanishing S` at `x` gives `prod_{s in S} (x - s)`. -/
+theorem eval_vanishing (S : Finset K) (x : K) :
+    (vanishing S).eval x = ∏ s ∈ S, (x - s) := by
+  unfold vanishing
+  rw [eval_prod]
+  simp [eval_sub, eval_X, eval_C]
+
+/-- `vanishing S` vanishes at `x` if and only if `x` belongs to `S`. -/
+theorem eval_vanishing_eq_zero_iff (S : Finset K) (x : K) :
+    (vanishing S).eval x = 0 ↔ x ∈ S := by
+  rw [eval_vanishing, Finset.prod_eq_zero_iff]
+  simp [sub_eq_zero]
+
+/-- Divisibility criterion: `vanishing S` divides `p` if and only if `p`
+vanishes at every point of `S`. -/
+theorem vanishing_dvd_iff [DecidableEq K] (S : Finset K) (p : K[X]) :
+    vanishing S ∣ p ↔ ∀ s ∈ S, p.eval s = 0 := by
+  constructor
+  · rintro ⟨q, rfl⟩ s hs
+    rw [eval_mul, (eval_vanishing_eq_zero_iff S s).mpr hs, zero_mul]
+  · intro hp
+    induction S using Finset.induction_on with
+    | empty =>
+        simp [vanishing]
+    | insert a s ha ih =>
+        have hs : vanishing s ∣ p := ih (fun x hx => hp x (Finset.mem_insert_of_mem hx))
+        rcases hs with ⟨q, hq⟩
+        have hpa : p.eval a = 0 := hp a (Finset.mem_insert_self a s)
+        have hvan : (vanishing s).eval a ≠ 0 := by
+          rw [ne_eq, eval_vanishing_eq_zero_iff]
+          exact ha
+        have hqa : q.eval a = 0 := by
+          rw [hq, eval_mul] at hpa
+          exact (mul_eq_zero.mp hpa).resolve_left hvan
+        have hdvd : (X - C a) ∣ q := dvd_iff_isRoot.mpr hqa
+        rcases hdvd with ⟨r, hr⟩
+        refine ⟨r, ?_⟩
+        rw [vanishing, Finset.prod_insert ha, ← vanishing, hq, hr]
+        ring
+
+end Vanishing
