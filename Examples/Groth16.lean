@@ -2,6 +2,7 @@ import Mathlib.Data.Fin.VecNotation
 import Mathlib.Data.ZMod.Basic
 import Mathlib.Tactic
 import Crypto.Pairings
+import Crypto.ZK.R1CS
 import Crypto.ZK.QAP
 import Crypto.ZK.Groth16
 
@@ -80,6 +81,15 @@ def witness : Fin 5 → F := fullAssign pubIn privW
 theorem cubicR1CS_satisfied : cubicR1CS.Satisfies witness := by
   intro k
   fin_cases k <;> decide
+
+/-- The hand-written matrices above match the mechanical compiler output in
+`Crypto/ZK/R1CS.lean` on every row, and `witness` matches `compileWitness`. -/
+example :
+    (∀ k : Fin 3, cubicR1CS.uRow k = (R1CS.compileExpr R1CS.cubicExpr).uRow k) ∧
+    (∀ k : Fin 3, cubicR1CS.vRow k = (R1CS.compileExpr R1CS.cubicExpr).vRow k) ∧
+    (∀ k : Fin 3, cubicR1CS.wRow k = (R1CS.compileExpr R1CS.cubicExpr).wRow k) ∧
+    witness = R1CS.compileWitness R1CS.cubicExpr ![3] := by
+  decide
 
 /-- Claiming `y = 36` with the same private wires fails the third constraint. -/
 example : ¬ cubicR1CS.Satisfies (fullAssign ![1, 36] privW) := by
