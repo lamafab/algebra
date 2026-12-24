@@ -104,6 +104,7 @@ example : ¬ cubicR1CS.Satisfies (fullAssign ![1, 36] privW) := by
 --
 -- Over domain {1, 2, 3} in ZMod 101 (where 2^-1 = 51), the three Lagrange
 -- basis polynomials are:
+--
 --   L0(X) = 51 * (X - 2) * (X - 3)
 --   L1(X) = -(X - 1) * (X - 3)
 --   L2(X) = 51 * (X - 1) * (X - 2)
