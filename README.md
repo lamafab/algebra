@@ -50,7 +50,8 @@ Some of the Binius, binary FRI, and Reed-Solomon logic currently in this reposit
     - [BinaryFRI](Crypto/ZK/BinaryFRI.lean): proximity testing over binary fields; additive folding via q(x) = x² + β·x, the fold chain, and the Reed-Solomon distance properties behind the proximity question
     - [EvalOpening](Crypto/ZK/EvalOpening.lean): the evaluation opening p(r) = v at a point outside the committed domain, via the quotient (p − v)/(X − r); a false claim is far from every codeword of the smaller code
     - [Binius](Crypto/ZK/Binius.lean): the full binary-field argument for a boolean circuit, end to end on an AND gate; MLE → sumcheck → binary FRI → Merkle, with the soundness budget
-    - [R1CS](Crypto/ZK/R1CS.lean): rank-1 constraint systems and arithmetic-circuit compilation; wire-basis linear combinations, equality and boolean gadgets, a mechanical `Expr → R1CS` compiler with soundness and completeness proofs, and `x^3 + x + 5 = y` compiled over `ZMod 101`
+    - [R1CS](Crypto/ZK/R1CS.lean): rank-1 constraint systems and arithmetic-circuit compilation; wire-basis linear combinations, equality and boolean gadgets, a mechanical `Expr → R1CS` compiler, and `x^3 + x + 5 = y` compiled over `ZMod 101`
+    - [R1CSHelpers](Crypto/ZK/R1CSHelpers.lean): wire-support framing lemmas and soundness/completeness proofs for the `Expr → R1CS` compiler in `R1CS.lean`
     - [QAP](Crypto/ZK/QAP.lean): Quadratic Arithmetic Programs (QAP); row-to-column Lagrange compilation from `R1CS`, the R1CS-to-QAP divisibility equivalence, and quotient degree bounds
     - [Groth16](Crypto/ZK/Groth16.lean): constant-size pairing-based zk-SNARK; trusted setup (SRS), three-element proofs, completeness, perfect zero-knowledge via trapdoor simulation and blinding bijection, and algebraic soundness extraction in the AGM/GGM
 - [Examples](Examples/): end-to-end runs that wire the pieces above together
