@@ -330,6 +330,39 @@ end Compiler
 -- ============================================================================
 -- Section 4: Worked compilation of x^3 + x + 5 = y over ZMod 101
 -- ============================================================================
+--
+-- Flattening `x^3 + x + 5 = y` (at `x = 3`, `y = 35`) into at most one
+-- multiplication per row introduces two intermediate wires `v1 = x * x` and
+-- `v2 = v1 * x`:
+--
+--   wire index:   0     1    2    3     4
+--   variable:     1     y    x   v1    v2
+--   values (a): [ 1,   35,   3,   9,   27 ]
+--                └───┬───┘  └──────┬──────┘
+--                  public       private
+--
+-- The compiled matrices encode the left, right, and output linear combinations
+-- of all three gates:
+--
+--                 wires: [ 1,  y,  x, v1, v2 ]       dot with a = [1, 35, 3, 9, 27]
+--                        ─────────────────────
+--   U (left):   gate 0:  [ 0,  0,  1,  0,  0 ]  ──►  x           =  3
+--               gate 1:  [ 0,  0,  0,  1,  0 ]  ──►  v1          =  9
+--               gate 2:  [ 5,  0,  1,  0,  1 ]  ──►  5 + x + v2  = 35
+--
+--   V (right):  gate 0:  [ 0,  0,  1,  0,  0 ]  ──►  x           =  3
+--               gate 1:  [ 0,  0,  1,  0,  0 ]  ──►  x           =  3
+--               gate 2:  [ 1,  0,  0,  0,  0 ]  ──►  1           =  1
+--
+--   W (output): gate 0:  [ 0,  0,  0,  1,  0 ]  ──►  v1          =  9
+--               gate 1:  [ 0,  0,  0,  0,  1 ]  ──►  v2          = 27
+--               gate 2:  [ 0,  1,  0,  0,  0 ]  ──►  y           = 35
+--
+-- Row-by-row check `<uRow k, a> * <vRow k, a> = <wRow k, a>`:
+--
+--   gate 0:   3 * 3 =  9
+--   gate 1:   9 * 3 = 27
+--   gate 2:  35 * 1 = 35
 
 section Demo
 
@@ -364,8 +397,9 @@ example : (compileExpr cubicExpr).wRow 2 = ![0, 1, 0, 0, 0] := by decide
 -- the compiled R1CS.
 example : compileWitness cubicExpr ![3] = ![1, 35, 3, 9, 27] := by decide
 
-example : (compileExpr cubicExpr).Satisfies (compileWitness cubicExpr ![3]) :=
-  (compileExpr_complete cubicExpr ![3]).2.2.2
+example : (compileExpr cubicExpr).Satisfies (compileWitness cubicExpr ![3]) := by
+  intro k
+  fin_cases k <;> decide
 
 end Demo
 
