@@ -147,21 +147,33 @@ end Program
 -- ============================================================================
 --
 -- The key flip from R1CS to QAP is reading the same three matrices by column
--- instead of by row:
+-- instead of by row. Take the `U` matrix of `x^3 + x + 5 = y` from R1CS.lean §4,
+-- assigning one domain point to each gate (r_0 = 1, r_1 = 2, r_2 = 3):
 --
---   * R1CS reads row k: the k-th gate equation `<uRow k, a> * <vRow k, a> = <wRow k, a>`.
---   * QAP reads column i: wire i's coefficients across all n gates,
---     interpolated over the domain points r_0, ..., r_{n-1} into polynomials
---     u_i(X), v_i(X), w_i(X).
+--   R1CS reads horizontally (by row):       QAP reads vertically (by column):
 --
--- Because inner products are linear in the witness `a`, column interpolation
--- happens once at setup time (before `a` is known). At proving time, forming
--- U(X) = sum_i a_i * u_i(X) automatically satisfies
+--                     wire:   1    y    x   v1   v2
+--                           ─────────────────────────
+--     gate 0 (at X = 1):   [  0,   0,   1,   0,   0 ]  ──►  row 0: <uRow 0, a>
+--     gate 1 (at X = 2):   [  0,   0,   0,   1,   0 ]  ──►  row 1: <uRow 1, a>
+--     gate 2 (at X = 3):   [  5,   0,   1,   0,   1 ]  ──►  row 2: <uRow 2, a>
+--                             │    │    │    │    │
+--      interpolate each       ▼    ▼    ▼    ▼    ▼
+--      column on {1,2,3}:   u_0  u_1  u_2  u_3  u_4    (one polynomial per wire)
 --
---   U(r_k) = <uRow k, a>,   V(r_k) = <vRow k, a>,   W(r_k) = <wRow k, a>
+-- For example, column 2 (wire x) takes values [1, 0, 1] at X = 1, 2, 3, so
+-- `u_2(X)` is the unique degree-< 3 polynomial with u_2(1) = 1, u_2(2) = 0,
+-- u_2(3) = 1 (namely `L0 + L2` in Examples/Groth16.lean). The same column
+-- interpolation is done for `V` and `W`, once at setup time before `a` is known.
 --
--- at every domain point r_k. Hence R1CS satisfaction says U*V - W vanishes on
--- every r_k, which by `vanishing_dvd_iff` holds iff t(X) divides U*V - W.
+-- At proving time, forming `U(X) = sum_i a_i * u_i(X)` and evaluating at r_k
+-- recovers the k-th row dot product by linearity:
+--
+--   U(r_k) = sum_i a_i * u_i(r_k) = sum_i a_i * (uRow k i) = <uRow k, a>,
+--
+-- and likewise V(r_k) = <vRow k, a> and W(r_k) = <wRow k, a>. Hence R1CS
+-- satisfaction says U*V - W vanishes on every r_k, which by `vanishing_dvd_iff`
+-- holds iff t(X) divides U*V - W.
 
 section Compilation
 
