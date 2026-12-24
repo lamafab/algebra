@@ -17,6 +17,7 @@ import Crypto.ZK.R1CS
 -- into a single polynomial divisibility check (a QAP):
 --
 --   R1CS:  <uRow k, a> * <vRow k, a> = <wRow k, a>   for k = 0, ..., n - 1
+--     |
 --     |  Lagrange interpolation of each column over r_0, ..., r_{n-1}
 --     v
 --   QAP:   U(X) * V(X) - W(X) = h(X) * t(X)
@@ -237,20 +238,14 @@ theorem ofR1CS_boundedDegree (r1cs : R1CS F n m) (domain : Fin n → F)
       (fun k => r1cs.wRow k i) hinj.injOn
     simpa [Finset.card_univ, Fintype.card_fin] using h
 
-/-- Main R1CS-to-QAP equivalence theorem: an assignment `a` satisfies the R1CS
-if and only if there exists a quotient polynomial `h` satisfying the compiled
-QAP. -/
-theorem r1cs_satisfies_iff_qap [DecidableEq F] (r1cs : R1CS F n m) (domain : Fin n → F)
+/-- Step 1 (R1CS + interpolation): an assignment `a` satisfies `r1cs` iff the
+discrepancy `U * V - W` vanishes at every domain point. Used immediately below
+in `r1cs_satisfies_iff_qap` before applying `vanishing_dvd_iff`. -/
+theorem r1cs_satisfies_iff_vanishes [DecidableEq F] (r1cs : R1CS F n m) (domain : Fin n → F)
     (hinj : Function.Injective domain) (a : Fin m → F) :
-    r1cs.Satisfies a ↔ ∃ h : F[X], (ofR1CS r1cs domain hinj).Satisfies a h := by
-  have hdiv : (ofR1CS r1cs domain hinj).targetPoly ∣ (ofR1CS r1cs domain hinj).remainderPoly a ↔
-      ∃ h : F[X], (ofR1CS r1cs domain hinj).Satisfies a h := by
-    constructor
-    · rintro ⟨h, hh⟩
-      exact ⟨h, by rw [Program.Satisfies, hh, mul_comm]⟩
-    · rintro ⟨h, hh⟩
-      exact ⟨h, by rw [hh, mul_comm]⟩
-  rw [← hdiv, Program.targetPoly, vanishing_dvd_iff]
+    r1cs.Satisfies a ↔
+      ∀ s ∈ (ofR1CS r1cs domain hinj).domainSet,
+        ((ofR1CS r1cs domain hinj).remainderPoly a).eval s = 0 := by
   constructor
   · intro hsat s hs
     rw [Program.domainSet, Finset.mem_image] at hs
@@ -266,6 +261,19 @@ theorem r1cs_satisfies_iff_qap [DecidableEq F] (r1cs : R1CS F n m) (domain : Fin
     simp only [Program.remainderPoly, eval_sub, eval_mul,
       ofR1CS_eval_evalU, ofR1CS_eval_evalV, ofR1CS_eval_evalW] at h0
     exact sub_eq_zero.mp h0
+
+/-- Step 2 (pure polynomial algebra): combine `r1cs_satisfies_iff_vanishes`
+with `vanishing_dvd_iff` to obtain the R1CS-to-QAP equivalence. -/
+theorem r1cs_satisfies_iff_qap [DecidableEq F] (r1cs : R1CS F n m) (domain : Fin n → F)
+    (hinj : Function.Injective domain) (a : Fin m → F) :
+    r1cs.Satisfies a ↔ ∃ h : F[X], (ofR1CS r1cs domain hinj).Satisfies a h := by
+  rw [r1cs_satisfies_iff_vanishes, ← vanishing_dvd_iff]
+  change (ofR1CS r1cs domain hinj).targetPoly ∣ (ofR1CS r1cs domain hinj).remainderPoly a ↔ _
+  constructor
+  · rintro ⟨h, hh⟩
+    exact ⟨h, by rw [Program.Satisfies, hh, mul_comm]⟩
+  · rintro ⟨h, hh⟩
+    exact ⟨h, by rw [hh, mul_comm]⟩
 
 end Compilation
 
