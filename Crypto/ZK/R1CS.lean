@@ -7,31 +7,43 @@ import Mathlib.Tactic
 -- ============================================================================
 --
 -- Before a computation can be turned into a QAP (Crypto/ZK/QAP.lean) or fed
--- into an MLE / sumcheck argument, an arithmetic expression must be flattened
--- into a uniform table of rank-1 constraints:
+-- into an MLE / sumcheck argument, an arithmetic expression is flattened into
+-- a uniform table of rank-1 constraints:
 --
---   arithmetic expression  (constants, variables, +, scalar *, *)
---     |  keep linear expressions as wire-coefficient vectors;
---     |  allocate one fresh wire and one row per non-constant multiplication
---     v
---   R1CS:  <uRow k, a> * <vRow k, a> = <wRow k, a>   for k = 0, ..., n - 1
+--   (left linear combo) * (right linear combo) = (output linear combo)
 --
--- Every wire in the circuit gets a fixed slot in one vector `a : Fin m -> F`,
--- with wire 0 reserved for the constant 1. A linear combination of wires is
--- simply its coordinate vector `r : Fin m -> F`, and the inner product
--- `<r, a> = sum_i r_i * a_i` evaluates that expression at `a`. For example,
--- with wire order `[1, y, x, v1, v2]`:
+-- Each row holds AT MOST ONE multiplication between wires. Higher-degree
+-- expressions must therefore be restructured with helper wires, while
+-- additions and constants fold into the linear combinations at zero cost
+-- (and a pure linear equality fits via a dummy `* 1` factor, `eqConstraint`
+-- in §2). For `x^3 + x + 5 = y`:
+--
+--   gate 0:   x * x = v1
+--   gate 1:   v1 * x = v2
+--   gate 2:   (5 + x + v2) * 1 = y
+--
+-- Packing all wires into one vector `a : Fin m -> F` (with wire 0 fixed to 1,
+-- here `a = [1, y, x, v1, v2]`) turns every linear expression into its
+-- coordinate vector, evaluated by the dot product `<r, a> = sum_i r_i * a_i`:
 --
 --   x           <->  [0, 0, 1, 0, 0]
 --   5 + x + v2  <->  [5, 0, 1, 0, 1]
 --
--- Because additions and scalar multiples happen directly on these vectors,
--- they cost zero constraints; only multiplications between wires emit rows.
+-- Stacking the `n` rows into three `n`-by-`m` matrices `U, V, W` turns all
+-- gate evaluations into matrix-vector products, checked elementwise:
+--
+--   <uRow k, a> * <vRow k, a> = <wRow k, a>    (i.e. (U*a) o (V*a) = W*a).
+--
+-- See §4 for the full compiled matrices of `x^3 + x + 5 = y` over ZMod 101.
 --
 --   §1  Linear combinations over a wire basis
 --   §2  Rank-1 constraint systems and basic gadgets
---   §3  Compiling arithmetic expressions to R1CS, with soundness and completeness
+--   §3  Compiling arithmetic expressions to R1CS
 --   §4  Worked compilation of x^3 + x + 5 = y over ZMod 101
+--
+-- Soundness and completeness proofs for the compiler (`compileExpr_sound`,
+-- `compileExpr_complete`) and their wire-support helper lemmas live in
+-- Crypto/ZK/R1CSHelpers.lean.
 -- ============================================================================
 
 -- ============================================================================
